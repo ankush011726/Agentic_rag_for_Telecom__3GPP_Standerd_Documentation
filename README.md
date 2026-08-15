@@ -1,120 +1,167 @@
-# PDF RAG Chatbot (free-tier stack, LangGraph, multimodal)
+# Agentic RAG for Telecom — 3GPP Standards Documentation
 
-A retrieval-augmented chatbot for a single PDF, built entirely on free/local
-models plus Groq (also free) — no OpenAI/Anthropic API needed. Handles both
-text (hybrid search + rerank) and diagrams (CLIP image search + vision LLM).
+A retrieval-augmented chatbot that answers questions over long, technical
+telecom specification documents (built and tested against **3GPP TS 23.501**,
+the 5G System architecture spec — 807 pages). It combines hybrid text
+search, cross-encoder reranking, and CLIP-based diagram retrieval,
+orchestrated as a LangGraph agent, with a Streamlit chat UI on top.
 
-## Pipeline
+The entire stack runs on **free and local infrastructure** — no OpenAI or
+Anthropic API keys required. Text and image embeddings run locally via
+Hugging Face models; the only external calls are to Groq's free-tier LLM
+API for query rewriting, answer generation, and vision reasoning.
 
-```
-PDF text  -> semantic chunking -> [FAISS (dense) + BM25 (sparse)] -> hybrid
-          -> FlashRank rerank ---------------------------------------\
-                                                                       > generate (gpt-oss-120b)
-PDF images -> extract full diagrams -> CLIP embeddings -> FAISS ----/
-           -> [if relevant] vision LLM describes the diagram --------/
-```
+## Why this project
 
-Orchestrated as a LangGraph app:
-`rewrite_query -> retrieve_text -> retrieve_image -> [vision_reason?] -> generate`
+Technical standards documents like 3GPP specs are long, dense, and full of
+exact terminology (acronyms, clause numbers) that plain semantic search
+often blurs together. This project explores a **hybrid retrieval design**
+purpose-built for that kind of document: combining exact keyword matching
+with semantic search, reranking results before they reach the LLM, and
+extending retrieval to the document's diagrams — not just its text.
 
-| Stage | Model | Why |
+## Features
+
+- **Hybrid text retrieval** — dense (FAISS) + sparse (BM25) search merged
+  via `EnsembleRetriever`, so both paraphrased questions and exact
+  clause/acronym lookups are covered.
+- **Semantic chunking** — splits text on meaning-based breakpoints rather
+  than fixed character counts, keeping each chunk topically coherent.
+- **Cross-encoder reranking** — FlashRank reorders the top hybrid hits
+  down to the most relevant few before they're sent to the LLM.
+- **Multimodal diagram search** — extracts full diagrams from the PDF,
+  embeds them with CLIP in the same vector space as text queries, and
+  retrieves relevant diagrams without any captioning step.
+- **Vision-grounded answers** — when a diagram is relevant to a question,
+  a vision-capable LLM describes it in text so the main LLM can reason
+  over it alongside retrieved passages.
+- **Two interfaces** — a CLI chat loop and a Streamlit web UI, both built
+  on the same underlying LangGraph pipeline.
+- **Zero paid API dependency** — every model is either a free local
+  Hugging Face model or served through Groq's free tier.
+
+## Architecture
+
+PDF text -> semantic chunking -> [FAISS (dense) + BM25 (sparse)] -> hybrid
+-> FlashRank rerank ----------------------------------------
+> generate
+PDF images -> extract diagrams -> CLIP embeddings -> FAISS -----------/
+-> [if relevant] vision LLM describes the diagram ---------/
+
+
+Orchestrated as a LangGraph state machine:
+
+rewrite_query -> retrieve_text -> retrieve_image -> [vision_reason?] -> generate
+
+
+## Tech stack
+
+| Component | Model / Library | Role |
 |---|---|---|
-| Text embeddings | `BAAI/bge-small-en-v1.5` (HF, local) | free replacement for `text-embedding-3-small` |
-| Chunking | `SemanticChunker` (LangChain experimental) | splits on meaning, not fixed char counts |
-| Sparse retrieval | BM25 (`rank_bm25`) | catches exact keywords/numbers embeddings can miss |
-| Dense retrieval | FAISS | catches paraphrased/semantic matches |
-| Hybrid merge | `EnsembleRetriever` (0.5 BM25 / 0.5 dense) | best of both — tuned for this spec-style doc |
-| Reranker | FlashRank (local cross-encoder) | reorders the ~20 hybrid hits down to the best 4 before they hit the LLM |
-| Image embeddings | `sentence-transformers/clip-ViT-B-32` (HF, local) | free CLIP model, from your table — same embedding space for text queries and images, no captioning needed |
-| Query rewrite | `openai/gpt-oss-20b` (Groq) | fast utility LLM, cleans up short/ambiguous questions before retrieval |
-| Vision reasoning | `qwen/qwen3.6-27b` (Groq) | only fires when a diagram scores above the CLIP similarity threshold; describes the diagram in text so the main LLM can use it |
+| Text embeddings | `BAAI/bge-small-en-v1.5` (Hugging Face, local) | dense vector search |
+| Chunking | `SemanticChunker` (LangChain Experimental) | meaning-based text splitting |
+| Sparse retrieval | `rank_bm25` | exact keyword / clause-number matching |
+| Dense retrieval | FAISS | semantic similarity search |
+| Hybrid merge | `EnsembleRetriever` | combines dense + sparse results |
+| Reranker | FlashRank (local cross-encoder) | reorders hits before generation |
+| Image embeddings | `sentence-transformers/clip-ViT-B-32` (Hugging Face, local) | joint text-image embedding space |
+| Query rewrite | `openai/gpt-oss-20b` (Groq) | cleans up short/ambiguous questions |
+| Vision reasoning | `qwen/qwen3.6-27b` (Groq) | describes retrieved diagrams |
 | Answer generation | `openai/gpt-oss-120b` (Groq) | main reasoning LLM |
+| Orchestration | LangGraph | pipeline state machine |
+| UI | Streamlit | browser-based chat interface |
+| PDF parsing | `pypdf`, `pymupdf` | text extraction + diagram rendering |
 
-### A correction from your original model table
+## Getting started
 
-The models you listed (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`,
-`llama-3.2-11b-vision-preview`, `llama-3.2-90b-vision-preview`) have all
-been **deprecated by Groq** since that table was put together. I checked
-Groq's current docs and swapped in their maintained replacements above.
-Groq's free lineup — especially vision models — changes fairly often;
-if a model name in `rag_graph.py` ever errors as decommissioned, check
-https://console.groq.com/docs/models and https://console.groq.com/docs/vision
-for the current names and swap the constant at the top of `rag_graph.py`.
+### Prerequisites
 
-## Setup
+- Python 3.11 or 3.12 (some pinned dependencies don't yet have
+  precompiled Windows/macOS wheels for 3.13)
+- A free [Groq API key](https://console.groq.com/keys)
 
-```bash
-pip install -r requirements.txt
-cp .env.example .env
-# edit .env: add your free Groq API key from https://console.groq.com/keys
-```
-
-Create a `data/` folder and put your own PDF in it, then set `PDF_PATH`
-in `.env` to point at it (e.g. `data/your_file.pdf`).
-
-## Usage
+### Installation
 
 ```bash
-python ingest.py          # builds the text indexes (FAISS + BM25) — run once
-python ingest_images.py    # builds the diagram index (CLIP + FAISS) — run once, optional
-python app.py               # starts the CLI chat loop
+git clone https://github.com/ankush011726/Agentic_rag_for_Telecom__3GPP_Standerd_Documentation.git
+cd Agentic_rag_for_Telecom__3GPP_Standerd_Documentation
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+python -m pip install -r requirements.txt
+cp .env.example .env            # Windows: copy .env.example .env
 ```
 
-`app.py` works fine with just `ingest.py` run (text-only) — `ingest_images.py`
-is additive. If you skip it, image retrieval silently no-ops.
+Edit `.env` and add your Groq API key, plus the path to your PDF:
 
-First run downloads models from Hugging Face (a few hundred MB total) —
-needs internet access once, then everything is cached locally.
+GROQ_API_KEY=your_groq_api_key_here
+PDF_PATH=data/your_file.pdf
+SKIP_FIRST_N_PAGES=0
 
-## About your document
 
-`data/23501-k20.pdf` is 3GPP TS 23.501 — the 5G System architecture spec
-(807 pages). I ran the actual extraction/retrieval code (not just syntax
-checks) against your real PDF in my sandbox — everything below was verified
-against your file directly, not assumed:
+Place your PDF in a `data/` folder at the project root.
 
-- **Text pipeline**: loading, semantic chunking, and hybrid retrieval ran
-  end-to-end on real pages from your document.
-- **Diagram extraction**: found **17 pages with complete, well-formed
-  diagrams** (e.g. the 5G non-3GPP access architecture on p.70, the 5G time
-  sync domain diagram on p.391). I initially tried extracting each embedded
-  raster image individually, which broke diagrams into disconnected pieces
-  or solid-black squares (many images use alpha/soft-mask layers that raw
-  extraction doesn't composite). Fixed by rendering the union bounding box
-  of all images on a page instead — that reliably captures the whole
-  diagram as it actually looks.
-- **Known limitation, found from testing, not assumed**: this method only
-  catches diagrams built with at least one embedded raster image. A small
-  number of this document's figures may be drawn as pure vector paths with
-  no embedded raster component at all — those won't be picked up. If you
-  find a diagram you know exists isn't searchable, that's why; a fallback
-  (rendering every page and using a layout/caption heuristic to spot
-  figures) is possible but meaningfully more code — say so if you hit this
-  and want it added.
-- I could **not** run the real CLIP/embedding downloads or Groq API calls
-  in my sandbox (no network access to Hugging Face or Groq there) — those
-  need to run on your machine with real internet access.
+### Build the indexes
 
-Two settings are pre-tuned for this document in the code:
-- `SKIP_FIRST_N_PAGES=24` (`.env.example`) — pages 0-23 are cover/TOC/
-  foreword (just "section title .... page #" fragments, no real content).
-  Real content ("1 Scope") starts on page 25.
-- `HYBRID_WEIGHTS = [0.5, 0.5]` (`rag_graph.py`) — 3GPP specs lean heavily
-  on exact clause numbers and acronyms (AMF, UPF, PCF, SMF...) that BM25
-  matches precisely and embeddings can blur, so BM25 gets equal weight
-  instead of the usual smaller share.
+```bash
+python ingest.py            # text indexes (FAISS + BM25) — required
+python ingest_images.py     # diagram index (CLIP + FAISS) — optional
+```
 
-Given the size (807 pages), the first `ingest.py` run will take a while on
-CPU — semantic chunking calls the embedding model repeatedly to find
-breakpoints. Consider testing on a page slice first (temporarily set
-`docs = docs[:100]` in `ingest.py`) before committing to the full run.
+`ingest_images.py` is additive — skip it if you don't need diagram
+search; the app runs fine on text-only retrieval.
 
-## Notes / things you may want to tune
+### Run it
 
-- `HYBRID_WEIGHTS` in `rag_graph.py` — bump dense weight (e.g. `[0.3, 0.7]`)
-  for prose-heavy documents instead of spec-style ones.
-- `TOP_K_RERANKED` (currently 4) — how many text chunks reach the LLM.
-- `IMAGE_SIM_THRESHOLD` (currently 0.22) in `rag_graph.py` — how confident
-  CLIP needs to be before a question triggers vision reasoning on a
-  diagram. Lower it if relevant diagrams are being missed; raise it if
-  irrelevant ones are triggering.
+```bash
+python app.py                       # CLI chat loop
+# or
+streamlit run streamlit_app.py      # browser UI
+```
+
+Both interfaces share the same pipeline (`rag_graph.build_graph()`) and
+show the same information: the answer, the source page numbers, and (when
+relevant) the diagram that was retrieved.
+
+## Project structure
+
+.
+├── app.py # CLI chat interface
+├── streamlit_app.py # Streamlit web UI
+├── ingest.py # builds text indexes (FAISS + BM25)
+├── ingest_images.py # builds diagram index (CLIP + FAISS)
+├── rag_graph.py # LangGraph pipeline definition
+├── requirements.txt
+├── .env.example
+└── data/ # place your source PDF here (not committed)
+
+
+## Design notes
+
+- **Hybrid weighting** (`HYBRID_WEIGHTS` in `rag_graph.py`, default
+  `[0.5, 0.5]`) is tuned toward BM25 for spec-style documents, since exact
+  clause numbers and acronyms (AMF, UPF, PCF, SMF...) are things embedding
+  models can blur together. For prose-heavy documents, shifting weight
+  toward dense search (e.g. `[0.3, 0.7]`) is likely to perform better.
+- **Diagram extraction** renders the union bounding box of all embedded
+  raster images on a page, rather than extracting each embedded image
+  individually — this reliably reconstructs a full diagram even when it's
+  assembled from several separate image fragments plus vector-drawn lines.
+  A known limitation: diagrams built entirely from vector paths with no
+  embedded raster component at all won't be picked up by this method.
+- **`IMAGE_SIM_THRESHOLD`** (`rag_graph.py`, default `0.22`) controls how
+  confident CLIP needs to be before a question triggers vision reasoning
+  on a retrieved diagram.
+
+## Limitations & future improvements
+
+- Diagram retrieval only catches figures with at least one embedded
+  raster component; a layout/caption-based fallback for pure-vector
+  figures is a possible extension.
+- Groq's free-tier model lineup changes over time; if a model name in
+  `rag_graph.py` errors as deprecated, check
+  [Groq's model docs](https://console.groq.com/docs/models) and swap the
+  relevant constant.
+- Currently scoped to a single PDF per deployment; multi-document support
+  would require namespacing the indexes.
+- No automated test suite yet — a natural next step for hardening the
+  retrieval and generation logic.
