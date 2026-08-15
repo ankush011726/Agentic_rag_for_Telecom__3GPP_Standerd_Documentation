@@ -1,0 +1,31 @@
+# Core orchestration
+langchain==0.3.7
+langchain-community==0.3.7
+langchain-experimental==0.3.3
+langchain-core==0.3.19
+langgraph==0.2.53
+
+# Free/local embeddings + reranking (Hugging Face)
+langchain-huggingface==0.1.2
+sentence-transformers==3.3.1
+
+# Free LLM inference (Groq)
+langchain-groq==0.2.1
+
+# Vector store (local, free)
+faiss-cpu==1.9.0.post1
+
+# Hybrid sparse search
+rank_bm25==0.2.2
+
+# Free local reranker
+flashrank==0.2.9
+
+# PDF text parsing + diagram extraction (for CLIP image search)
+pypdf==5.1.0
+pymupdf==1.24.13
+
+python-dotenv==1.0.1
+
+# Streamlit UI (optional — only needed if you run streamlit_app.py)
+streamlit==1.40.1
