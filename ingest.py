@@ -1,21 +1,4 @@
-"""
-Ingestion pipeline for the PDF RAG chatbot.
 
-Steps:
-  1. Load the PDF (page-by-page, keeps page numbers as metadata).
-  2. Semantic chunking: instead of fixed-size splitting, this groups sentences
-     together based on embedding similarity, so each chunk stays topically
-     coherent (better retrieval quality than naive char/token splitting).
-  3. Build TWO indexes for hybrid search:
-       - Dense: FAISS vector index over HuggingFace embeddings (semantic match)
-       - Sparse: BM25 index (exact keyword / lexical match)
-     Hybrid search combines both, which is more robust than either alone —
-     dense catches paraphrases, BM25 catches exact terms/numbers/names that
-     embeddings sometimes blur.
-
-Run:
-    python ingest.py
-"""
 
 import os
 import pickle

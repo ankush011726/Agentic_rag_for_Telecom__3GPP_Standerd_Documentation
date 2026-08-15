@@ -1,26 +1,6 @@
 """
 Extracts full diagrams from the PDF and embeds them with CLIP.
 
-Why per-page union rendering, not per-embedded-image extraction: PDFs like
-this one build each diagram out of several separate raster fragments (box
-labels) plus vector-drawn lines/arrows. Extracting embedded images
-individually returns disconnected pieces (a single label box, no
-connecting lines) or solid-black squares (soft-mask/alpha layers not
-composited). Instead, this renders the union bounding box of all embedded
-images on a page as one flattened picture — that reliably captures the
-whole assembled diagram exactly as it looks in the document.
-
-Why CLIP specifically: it puts images and text in the SAME embedding
-space. That means a user's text question can be embedded with CLIP's text
-encoder and compared directly against image embeddings via cosine
-similarity — no captioning step needed to make diagrams searchable by a
-text query.
-
-Run this AFTER (or independently of) ingest.py — the text and image indexes
-are fully separate on disk and don't depend on each other.
-
-Run:
-    python ingest_images.py
 """
 
 import json

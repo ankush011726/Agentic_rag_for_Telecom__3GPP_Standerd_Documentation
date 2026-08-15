@@ -1,36 +1,6 @@
 """
 Multimodal LangGraph RAG pipeline.
 
-Graph:
-
-  rewrite_query
-       -> retrieve_text   (hybrid: BM25 + FAISS via EnsembleRetriever, then
-                            FlashRank rerank down to the best few chunks)
-       -> retrieve_image   (CLIP: embed the query with CLIP's text encoder,
-                            search the CLIP image FAISS index directly —
-                            same embedding space as the images, no
-                            captioning needed)
-       -> [conditional] if the best image hit clears a similarity
-          threshold: vision_reason (send that page's diagram to a vision
-          LLM along with the question, get back a text description)
-          else: skip straight to generate
-       -> generate   (main LLM answers using text context + optional
-          vision-derived diagram description)
-
-Model choices — updated to Groq's CURRENT lineup. Your original table's
-models (llama-3.3-70b-versatile, llama-3.1-8b-instant,
-llama-3.2-11b-vision-preview) have all been deprecated by Groq since your
-table was written; these are their maintained replacements as of Aug 2026:
-
-  - Embeddings (text-only): BAAI/bge-small-en-v1.5        [HF, local]
-  - Image embeddings:       sentence-transformers/clip-ViT-B-32 [HF, local]
-  - Reranker:                FlashRank (ms-marco cross-encoder)  [local]
-  - Router/Answering LLM:    openai/gpt-oss-120b            [Groq]
-  - Fast utility LLM:        openai/gpt-oss-20b              [Groq]
-  - Vision LLM:               qwen/qwen3.6-27b                 [Groq] (the
-    only vision-capable model Groq currently serves — check
-    https://console.groq.com/docs/vision if this errors, Groq's multimodal
-    lineup changes often)
 """
 
 import base64

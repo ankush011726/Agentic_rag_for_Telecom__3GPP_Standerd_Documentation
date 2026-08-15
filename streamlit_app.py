@@ -1,11 +1,6 @@
 """
 Streamlit UI for the PDF RAG chatbot.
 
-Wraps the same LangGraph pipeline used by app.py (rag_graph.build_graph) —
-no separate backend needed, this runs the graph in-process.
-
-Run:
-    streamlit run streamlit_app.py
 """
 
 from pathlib import Path

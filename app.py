@@ -1,10 +1,6 @@
 """
 CLI chat loop for the PDF RAG chatbot.
 
-Prerequisite: run `python ingest.py` once to build the indexes.
-
-Run:
-    python app.py
 """
 
 from pathlib import Path
